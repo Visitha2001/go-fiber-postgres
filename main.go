@@ -2,109 +2,62 @@ package main
 
 import (
 	"log"
-	"net/http"
+	"os"
 
 	"github.com/gofiber/fiber/v2"
 	"github.com/joho/godotenv"
-	"gorm.io/gorm"
+	"github.com/visitha2001/go-fiber-postgres/handlers"
+	"github.com/visitha2001/go-fiber-postgres/models"
+	"github.com/visitha2001/go-fiber-postgres/routes"
+	"github.com/visitha2001/go-fiber-postgres/storage"
 )
 
-type Repository struct {
-	DB *gorm.DB
-}
-
-type Book struct {
-	Author    string `json:"author"`
-	Title     string `json:"title"`
-	Publisher string `json:"publisher"`
-}
-
-func (r *Repository) createBook(context *fiber.Ctx) error {
-	book := Book{}
-	err := context.BodyParser(&book)
-	if err != nil {
-		context.Status(http.StatusUnprocessableEntity).JSON(&fiber.Map{
-			"message": "Invalid request, Request Failed",
-			"error":   err.Error(),
-		})
-		return err
-	}
-	err = r.DB.Create(&book).Error
-	if err != nil {
-		context.Status(http.StatusInternalServerError).JSON(&fiber.Map{
-			"message": "Failed to create book",
-			"error":   err.Error(),
-		})
-		return err
-	}
-	context.Status(http.StatusCreated).JSON(&fiber.Map{
-		"status":  http.StatusCreated,
-		"message": "Book created successfully",
-		"data":    book,
-	})
-	return nil
-}
-
-func (r *Repository) getBooks(context *fiber.Ctx) error {
-	BookModels := &[]models.Books{}
-	err := r.DB.Find(&BookModels).Error
-	if err != nil {
-		context.Status(http.StatusInternalServerError).JSON(&fiber.Map{
-			"message": "Failed to get books",
-			"error":   err.Error(),
-		})
-		return err
-	}
-	context.Status(http.StatusOK).JSON(&fiber.Map{
-		"status":  http.StatusOK,
-		"message": "Books fetched successfully",
-		"data":    BookModels,
-	})
-	return nil
-}
-
-func (r *Repository) getBookById(context *fiber.Ctx) error {
-	return context.SendString("getBookById")
-}
-
-func (r *Repository) deleteBook(context *fiber.Ctx) error {
-	return context.SendString("deleteBook")
-}
-
-func (r *Repository) setupRoutes(app *fiber.App) {
-	api := app.Group("/api")
-	api.Get("/books", r.getBooks)
-	api.Get("/books/:id", r.getBookById)
-	api.Post("/books", r.createBook)
-	api.Delete("/books/:id", r.deleteBook)
-}
-
 func main() {
-	err := godotenv.Load(".env")
-	if err != nil {
+	// Load .env
+	if err := godotenv.Load(".env"); err != nil {
 		log.Fatal("Error loading .env file")
 	}
 
-	db, err := storage.NewConnection(config)
-	if err != nil {
-		log.Fatal("Error connecting to database")
+	// Database config
+	config := storage.Config{
+		Host:     os.Getenv("DB_HOST"),
+		User:     os.Getenv("DB_USER"),
+		Password: os.Getenv("DB_PASSWORD"),
+		DBName:   os.Getenv("DB_NAME"),
+		Port:     os.Getenv("DB_PORT"),
+		SSLMode:  os.Getenv("DB_SSLMODE"),
 	}
 
-	r := Repository{
-		DB: db,
+	db, err := storage.NewConnection(&config)
+	if err != nil {
+		log.Fatal("Could not connect to the database")
+	} else {
+		log.Println("Connected to the database")
 	}
-	// Create a new Fiber app instance
+
+	if err := models.MigrateBooks(db); err != nil {
+		log.Fatal("Error migrating books:", err)
+	}
+
+	// Initialize app and handler
 	app := fiber.New()
+	bookHandler := &handlers.BookHandler{DB: db}
+
+	// Root endpoint
 	app.Get("/", func(c *fiber.Ctx) error {
 		return c.SendString("Hello, World!")
 	})
 
-	r.setupRoutes(app)
+	// Register routes
+	routes.RegisterBookRoutes(app, bookHandler)
 
-	port := ":8081"
+	// Run server
+	port := ":" + os.Getenv("PORT")
+	if port == "" {
+		port = ":8081"
+	}
+	log.Println("🚀 Server running on http://localhost" + port)
 	if err := app.Listen(port); err != nil {
 		log.Fatal(err)
-	} else {
-		log.Println("Server started on http://localhost:" + port)
 	}
 }

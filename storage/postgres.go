@@ -7,7 +7,7 @@ import (
 	"gorm.io/gorm"
 )
 
-type config struct {
+type Config struct {
 	Host     string
 	User     string
 	Password string
@@ -16,7 +16,7 @@ type config struct {
 	SSLMode  string
 }
 
-func NewConnection(config *config) (*gorm.DB, error) {
+func NewConnection(config *Config) (*gorm.DB, error) {
 	dsn := fmt.Sprintf(
 		"host=%s user=%s password=%s dbname=%s port=%s sslmode=%s",
 		config.Host, config.User, config.Password, config.DBName, config.Port, config.SSLMode,
